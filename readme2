@@ -1,0 +1,259 @@
+Start zoppkeeper:
+bin\windows\zookeeper-server-start.bat config\zookeeper.properties(p0rt - 2081)
+
+Start kafka server:
+bin\windows\kafka-server-start.bat config\server.properties
+
+check pport:
+ netstat -ano | findstr 9092
+
+
+Kafka console:
+default port : 9092
+
+Consume msg:
+bin\windows\kafka-console-consumer.bat --bootstrap-server localhost:9092 --topic test2 --from-beginning
+
+
+
+Create topic with partition
+bin\windows\kafka-topics.bat --create --topic test --bootstrap-server localhost:9092 --partitions 1 --replication-factor 1
+
+Send msg :
+bin\windows\kafka-console-producer.bat --broker-list localhost:9092 --topic test2
+
+
+
+Apache Kafka – Complete Concept Summary
+1. Kafka Basics
+
+Kafka is a distributed streaming platform for building real-time data pipelines and applications.
+
+Core concepts:
+
+Producer → publishes messages to Kafka topics
+
+Consumer → subscribes to topics and reads messages
+
+Topic → logical stream of messages
+
+Partition → subset of a topic; allows parallelism and ordering
+
+Broker → Kafka server that stores partitions
+
+Consumer Group → multiple consumers working together for load balancing
+
+Example:
+
+Topic: payment-events
+Partitions: P0, P1, P2
+
+2. Topics and Partitions
+
+Each topic is divided into partitions.
+
+Partitions allow parallel consumption and ordering within a partition.
+
+Partition assignment:
+
+When creating a topic, you define the number of partitions.
+
+Partitions can be distributed across multiple brokers.
+
+Message assignment within partitions:
+
+With key: hash(key) % number_of_partitions → all messages with same key go to same partition
+
+Without key: round-robin distribution
+
+Example:
+
+kafkaTemplate.send("Order-update-topic", "order123", "item1,item2");
+
+
+order123 → key → used to hash and select partition
+
+item1,item2 → value → message content
+
+3. Brokers and Partition Leaders
+
+Each partition has:
+
+Leader: handles reads/writes
+
+Followers: replicate leader for fault tolerance
+
+Multiple partitions can reside on a single broker
+
+Kafka balances partition leaders across brokers
+
+Diagram:
+
+Broker 1        Broker 2        Broker 3
+  P0 Leader      P1 Leader      P2 Leader
+  P0 Follower    P1 Follower    P2 Follower
+
+
+Messages are always read from the leader
+
+Followers replicate data for high availability
+
+4. Consumer Groups and Partition Assignment
+
+Multiple instances of the same service → same consumer group ID
+
+Partitions are assigned to consumer instances within a group:
+
+One partition → one consumer in a group
+
+Multiple consumers → parallel processing
+
+Different consumer groups consume the same topic independently
+
+Example: Payment Event Flow
+
+Producer → payment-events (P0,P1,P2)
+Consumer Groups:
+Order Service (order-group)
+Shipment Service (shipment-group)
+Notification Service (notification-group)
+
+Partition Assignment for order-group:
+P0 → C1
+P1 → C2
+P2 → C3
+
+
+Each instance tracks offsets only for partitions assigned to it
+
+5. Offsets
+
+Offset = unique sequential ID of a message in a partition
+
+Assigned when message is appended to a partition
+
+Tracks where a consumer is in the partition
+
+Committed offset = next message to read
+
+Auto Commit vs Manual Commit:
+
+Type	Description
+Auto Commit	Kafka periodically commits offset automatically (default every 5s)
+Manual Commit	Consumer explicitly commits after processing (more reliable)
+
+Example:
+
+Partition P0: offsets 0,1,2,3
+Consumer reads 0,1,2 → commits offset = 3
+Next read starts from offset 3
+
+
+Offsets are per consumer group, allowing independent consumption
+
+6. Flow of a Payment Event (Example)
+
+Payment Service produces:
+
+PaymentSuccessEvent { "orderId": 101, "amount": 50 }
+
+
+Kafka assigns to a partition (e.g., P0 leader on Broker 1)
+
+Partition replicates to followers on Broker 2 & 3
+
+Consumers read messages:
+
+Consumer Group	Action
+order-group	update order DB
+shipment-group	schedule shipment
+notification-group	send email/SMS
+
+Each consumer commits offsets independently
+
+7. Key Takeaways
+
+Partitions → logical division for parallelism & ordering
+
+Brokers → physical servers storing partitions
+
+Each partition → leader + replicas
+
+Consumer group → multiple instances, each assigned partitions
+
+Offsets → track consumption per partition per consumer group
+
+Commit offset → signals Kafka of processed messages, points to next message
+
+Using keys → ensures ordering per key within partition
+
+8. Diagram – End-to-End Architecture
+Producer (Payment Service)
+        │
+        ▼
+   Topic: payment-events
+   ┌───────────────┐
+   │ P0 Leader B1  │
+   │ P1 Leader B2  │
+   │ P2 Leader B3  │
+   └───────────────┘
+        │
+Consumer Groups:
+Order Service (order-group)
+  C1 → P0 offsets
+  C2 → P1 offsets
+  C3 → P2 offsets
+
+Shipment Service (shipment-group)
+  Reads all partitions independently
+
+Notification Service (notification-group)
+  Reads all partitions independently
+
+
+Each consumer instance tracks offsets only for assigned partitions
+
+Kafka handles failover, reassignment, and resuming from committed offsets
+
+✅ Summary Example Scenario
+
+Topic: payment-events, partitions = 3
+
+Brokers: B1, B2, B3
+
+Order Service (3 instances) → assigned P0, P1, P2
+
+Producer sends messages → assigned to partitions via key/hash or round-robin
+
+Consumers process messages, commit offsets
+
+Different services independently read same messages via different consumer groups
+
+This design allows scalable, fault-tolerant, and ordered message processing.
+
+
+
+
+Producer → Kafka Broker Cluster → Consumer
+
+[Producer Fault Tolerance]
+- Retries
+- Idempotent producer
+- Acks=all → durable writes
+
+[Kafka Cluster Fault Tolerance]
+- Partitions replicated across brokers
+- Leader/follower model
+- ISR ensures durability
+- Auto leader election on failure
+
+[Consumer Fault Tolerance]
+- Offset tracking
+- Manual/auto commit
+- Rebalance assigns partitions to alive consumers
+- Retry failed messages / DLQ
+
+[Message Semantics]
+- At-most-once
+- At-least-once (default)
+- Exactly-once (idempotent + transactional)
